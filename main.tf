@@ -23,7 +23,8 @@ locals {
     eventarc = coalesce(var.trigger.event_type, "unset")
   }
 
-  ingress_setting = contains(var.invoker_members, "allUsers") ? "ALLOW_ALL" : "ALLOW_INTERNAL_AND_GCLB"
+  # Without an explicit ingress, allUsers opens the function to all traffic.
+  ingress_setting = coalesce(var.ingress, contains(var.invoker_members, "allUsers") ? "ALLOW_ALL" : "ALLOW_INTERNAL_AND_GCLB")
 }
 
 data "archive_file" "source" {
@@ -47,6 +48,17 @@ resource "google_storage_bucket" "source" {
 
   versioning {
     enabled = true
+  }
+
+  # Each code change replaces the zip; the old one is kept as a noncurrent version for a while, then removed.
+  lifecycle_rule {
+    action {
+      type = "Delete"
+    }
+    condition {
+      days_since_noncurrent_time = var.source_versions_retention_days
+      with_state                 = "ARCHIVED"
+    }
   }
 }
 
@@ -146,7 +158,7 @@ resource "google_cloudfunctions2_function" "this" {
     content {
       event_type            = local.event_types[var.trigger.type]
       trigger_region        = var.region
-      retry_policy          = "RETRY_POLICY_RETRY"
+      retry_policy          = var.retry_on_failure ? "RETRY_POLICY_RETRY" : "RETRY_POLICY_DO_NOT_RETRY"
       service_account_email = google_service_account.this[0].email
       pubsub_topic          = var.trigger.type == "pubsub" ? coalesce(var.trigger.topic, "unset") : null
 

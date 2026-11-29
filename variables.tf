@@ -123,9 +123,35 @@ variable "trigger" {
 }
 
 variable "invoker_members" {
-  description = "IAM members granted roles/run.invoker on the function. Include allUsers to make it public (this also opens ingress to all traffic); the default is private."
+  description = "IAM members granted roles/run.invoker on the function. Include allUsers to make it public (unless ingress is set, this also opens ingress to all traffic); the default is private."
   type        = list(string)
   default     = []
+}
+
+variable "ingress" {
+  description = "Who can reach the function: ALLOW_ALL, ALLOW_INTERNAL_ONLY or ALLOW_INTERNAL_AND_GCLB (internal traffic and a Google load balancer). Null picks ALLOW_ALL when invoker_members contains allUsers and ALLOW_INTERNAL_AND_GCLB otherwise. To serve a public function only through a load balancer, set ALLOW_INTERNAL_AND_GCLB and add allUsers to invoker_members."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.ingress == null || contains(["ALLOW_ALL", "ALLOW_INTERNAL_ONLY", "ALLOW_INTERNAL_AND_GCLB"], coalesce(var.ingress, "-"))
+    error_message = "ingress must be null, ALLOW_ALL, ALLOW_INTERNAL_ONLY or ALLOW_INTERNAL_AND_GCLB."
+  }
+}
+
+variable "retry_on_failure" {
+  description = "Whether a failed event is retried for up to 24 hours. Leave false unless the function is safe to run twice for the same event: a function that always fails would otherwise run again and again. Ignored for http triggers."
+  type        = bool
+  default     = false
+}
+
+variable "source_versions_retention_days" {
+  description = "Days an old source zip is kept in the source bucket after a code change, before it is deleted."
+  type        = number
+  default     = 30
+  validation {
+    condition     = var.source_versions_retention_days >= 1 && floor(var.source_versions_retention_days) == var.source_versions_retention_days
+    error_message = "source_versions_retention_days must be a whole number of at least 1."
+  }
 }
 
 variable "vpc" {
