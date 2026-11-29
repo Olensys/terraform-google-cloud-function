@@ -68,6 +68,66 @@ run "test_public_invoker_opens_ingress" {
   }
 }
 
+run "test_public_behind_load_balancer" {
+  command = plan
+
+  variables {
+    invoker_members = ["allUsers"]
+    ingress         = "ALLOW_INTERNAL_AND_GCLB"
+  }
+
+  assert {
+    condition     = output.ingress_setting == "ALLOW_INTERNAL_AND_GCLB" && length(google_cloud_run_v2_service_iam_member.invoker) == 1
+    error_message = "allUsers with an explicit load balancer ingress must keep ingress closed to direct traffic."
+  }
+}
+
+run "test_ingress_validation" {
+  command = plan
+
+  variables {
+    ingress = "ALLOW_SOME"
+  }
+
+  expect_failures = [var.ingress]
+}
+
+run "test_no_retry_by_default" {
+  command = plan
+
+  variables {
+    trigger = { type = "pubsub", topic = "projects/example-project/topics/t" }
+  }
+
+  assert {
+    condition     = google_cloudfunctions2_function.this[0].event_trigger[0].retry_policy == "RETRY_POLICY_DO_NOT_RETRY"
+    error_message = "Event triggers must not retry unless retry_on_failure is true."
+  }
+}
+
+run "test_retry_when_asked" {
+  command = plan
+
+  variables {
+    trigger          = { type = "pubsub", topic = "projects/example-project/topics/t" }
+    retry_on_failure = true
+  }
+
+  assert {
+    condition     = google_cloudfunctions2_function.this[0].event_trigger[0].retry_policy == "RETRY_POLICY_RETRY"
+    error_message = "retry_on_failure = true must retry."
+  }
+}
+
+run "test_source_bucket_cleans_old_versions" {
+  command = plan
+
+  assert {
+    condition     = one(google_storage_bucket.source[0].lifecycle_rule[0].condition).days_since_noncurrent_time == 30 && one(google_storage_bucket.source[0].lifecycle_rule[0].action).type == "Delete"
+    error_message = "Noncurrent source zips must be deleted after 30 days by default."
+  }
+}
+
 run "test_source_type_validation" {
   command = plan
 
